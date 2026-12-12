@@ -3,7 +3,7 @@ from tkinter import ttk
 
 from config import APP_HEIGHT, APP_TITLE, APP_WIDTH
 from views.authentication_view import AuthenticationView
-from views.image_source import BACKGROUND, PANEL, TEXT
+from views.theme import ACCENT, BACKGROUND, BORDER, TEXT, TITLE, configure_theme, icon_image, style_window_frame
 from views.user_admin_view import UserAdminView
 
 
@@ -12,42 +12,35 @@ class MainView:
         self.root = root
         root.title(APP_TITLE)
         root.geometry(f"{APP_WIDTH}x{APP_HEIGHT}")
-        root.minsize(APP_WIDTH, APP_HEIGHT)
+        root.minsize(940, 640)
         root.configure(bg=BACKGROUND)
         root.protocol("WM_DELETE_WINDOW", self.close)
-        self.configure_styles()
+        configure_theme(root)
+        root.bind("<Map>", self.style_frame, add="+")
 
-        tk.Label(
-            root, text="SISTEMA DE AUTENTICACIÓN FACIAL", font=("Segoe UI", 20, "bold"),
-            bg=BACKGROUND, fg="white"
-        ).pack(pady=(14, 3))
-        tk.Label(
-            root, text="Microsoft Azure AI Face", font=("Segoe UI", 11),
-            bg=BACKGROUND, fg="#94a3b8"
-        ).pack(pady=(0, 10))
+        header = tk.Frame(root, bg=BACKGROUND, padx=25, pady=15)
+        header.pack(fill="x")
+        self.brand_icon = icon_image(root, "scan", ACCENT, size=28)
+        tk.Label(header, image=self.brand_icon, bg=BACKGROUND).pack(side="left", padx=(0, 9))
+        tk.Label(header, text=APP_TITLE, font=TITLE, bg=BACKGROUND, fg=TEXT).pack(side="left")
+        tk.Frame(root, bg=BORDER, height=1).pack(fill="x", padx=25, pady=(0, 8))
+        root.iconphoto(True, self.brand_icon)
 
         self.notebook = ttk.Notebook(root)
-        self.notebook.pack(fill="both", expand=True, padx=14)
+        self.notebook.pack(fill="both", expand=True, padx=25, pady=(0, 18))
         self.authentication = AuthenticationView(self.notebook)
         self.admin = UserAdminView(self.notebook)
-        self.notebook.add(self.authentication, text="Autenticación facial")
-        self.notebook.add(self.admin, text="Administración de usuarios")
+        self.tab_icons = (icon_image(root, "scan", ACCENT), icon_image(root, "users", ACCENT))
+        self.notebook.add(self.authentication, text="Autenticación facial", image=self.tab_icons[0], compound="left")
+        self.notebook.add(self.admin, text="Administración de usuarios", image=self.tab_icons[1], compound="left")
         self.notebook.bind("<<NotebookTabChanged>>", self.change_tab)
+        self.notebook.enable_traversal()
 
-    def configure_styles(self):
-        style = ttk.Style(self.root)
-        style.theme_use("clam")
-        style.configure("TNotebook", background=BACKGROUND, borderwidth=0)
-        style.configure("TNotebook.Tab", background=PANEL, foreground=TEXT, padding=(13, 8))
-        style.map("TNotebook.Tab", background=[("selected", "#334155")], foreground=[("selected", "white")])
-        style.configure(
-            "Users.Treeview", background="#0f172a", fieldbackground="#0f172a",
-            foreground=TEXT, rowheight=27
-        )
-        style.map("Users.Treeview", background=[("selected", "#334155")], foreground=[("selected", "white")])
-        style.configure("Users.Treeview.Heading", background=PANEL, foreground="white")
+    def style_frame(self, event):
+        if event.widget is self.root:
+            style_window_frame(self.root)
 
-    def change_tab(self, event):
+    def change_tab(self, _event):
         if self.notebook.select() == str(self.admin):
             self.authentication.source.stop_camera()
             self.admin.activate()

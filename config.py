@@ -39,6 +39,6 @@ AZURE_FACE_KEY = get_env("AZURE_FACE_KEY")
 
 CAMERA_INDEX = 0
 
-APP_TITLE = "Sistema de autenticación facial"
-APP_WIDTH = 1000
-APP_HEIGHT = 650
+APP_TITLE = "Control de acceso"
+APP_WIDTH = 1180
+APP_HEIGHT = 760

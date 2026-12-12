@@ -15,6 +15,7 @@ MODEL_PATH = (
     Path(__file__).resolve().parents[1] / "models" / "face_recognition_sface_2021dec.onnx"
 )
 EMBEDDING_SIZE = 128
+UNCLEAR_FACE = "No se distinguen bien los rasgos del rostro. Prueba con otra imagen."
 
 
 class RecognitionError(RuntimeError):
@@ -29,7 +30,7 @@ class RecognitionService:
         try:
             return cv2.FaceRecognizerSF.create(str(MODEL_PATH), "")
         except cv2.error as error:
-            raise RecognitionError("No se pudo cargar el modelo facial SFace") from error
+            raise RecognitionError("La verificación facial no está disponible en este momento.") from error
 
     def analyze(self, image: Image.Image) -> tuple[list[FaceDetectionResult], np.ndarray | None]:
         encoded_image = ImageService.encode(image)
@@ -47,7 +48,7 @@ class RecognitionService:
     def extract_embedding(self, image: Image.Image, face: FaceDetectionResult) -> np.ndarray:
         landmarks = face.face_landmarks
         if landmarks is None:
-            raise RecognitionError("Azure no devolvió los puntos necesarios para alinear el rostro")
+            raise RecognitionError(UNCLEAR_FACE)
 
         points = (
             landmarks.pupil_left,
@@ -57,11 +58,11 @@ class RecognitionService:
             landmarks.mouth_right
         )
         if any(point is None for point in points):
-            raise RecognitionError("Azure devolvió puntos faciales incompletos")
+            raise RecognitionError(UNCLEAR_FACE)
 
         coordinates = np.array([(point.x, point.y) for point in points], dtype=np.float32)
         if not np.isfinite(coordinates).all() or len(np.unique(coordinates, axis=0)) != 5:
-            raise RecognitionError("Los puntos faciales recibidos no permiten alinear el rostro")
+            raise RecognitionError(UNCLEAR_FACE)
 
         box = face.face_rectangle
         # SFace recibe el rectángulo seguido de los cinco puntos en coordenadas de imagen.
@@ -74,7 +75,7 @@ class RecognitionService:
             feature = self._recognizer.feature(aligned_face)
             return self._unit_vector(feature.ravel()).astype(np.float32)
         except (cv2.error, ValueError) as error:
-            raise RecognitionError("No se pudo generar el vector biométrico del rostro") from error
+            raise RecognitionError("No se pudo leer el rostro. Prueba con otra imagen.") from error
 
     @classmethod
     def cosine_similarity(

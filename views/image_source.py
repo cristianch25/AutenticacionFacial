@@ -1,37 +1,50 @@
+from pathlib import Path
 import tkinter as tk
-from tkinter import filedialog, ttk
 
 import cv2
 from PIL import Image, ImageTk
 
 from services.camera_service import CameraService
 from services.image_service import ImageService
-
-
-BACKGROUND = "#111827"
-PANEL = "#1e293b"
-TEXT = "#cbd5e1"
-ERROR = "#ef4444"
-SUCCESS = "#22c55e"
+from views.dialogs import PhotoDialog
+from views.theme import BORDER, ERROR, FONT, INSET, MUTED, button, icon_image
 
 
 class ImagePreview(tk.Frame):
-    def __init__(self, parent, size):
-        super().__init__(parent, width=size[0], height=size[1], bg="#0f172a")
-        self.size = size
+    def __init__(self, parent, placeholder, *, height=135, icon="image"):
+        super().__init__(parent, height=height, bg=INSET, highlightthickness=1, highlightbackground=BORDER)
+        self.placeholder = placeholder
+        self.empty_icon = icon_image(self, icon, MUTED, size=32)
+        self.image = None
         self.pack_propagate(False)
-        self.label = tk.Label(self, bg="#0f172a", fg="#94a3b8", text="Sin imagen")
+        self.label = tk.Label(
+            self, bg=INSET, fg=MUTED, image=self.empty_icon, text=f"\n{placeholder}",
+            compound="top", font=FONT, bd=0
+        )
         self.label.pack(fill="both", expand=True)
+        self.bind("<Configure>", self.render)
 
     def show(self, image):
-        preview = image.copy()
-        preview.thumbnail(self.size)
-        self.label.image = ImageTk.PhotoImage(preview, master=self)
-        self.label.configure(image=self.label.image, text="")
+        self.image = image
+        self.render()
+
+    def render(self, _event=None):
+        if self.image is None:
+            return
+        width, height = self.winfo_width() - 4, self.winfo_height() - 4
+        if min(width, height) < 1:
+            return
+
+        preview = self.image.copy()
+        preview.thumbnail((width, height))
+        photo = ImageTk.PhotoImage(preview, master=self)
+        self.label.configure(image=photo, text="")
+        self.label.photo = photo
 
     def clear(self):
-        self.label.configure(image="", text="Sin imagen")
-        self.label.image = None
+        self.image = None
+        self.label.configure(image=self.empty_icon, text=f"\n{self.placeholder}")
+        self.label.photo = None
 
 
 class ImageSource:
@@ -43,11 +56,12 @@ class ImageSource:
         self.camera = CameraService()
         self.camera_job = None
         self.image = None
+        self.photo_directory = Path.home()
 
-        self.camera_button = ttk.Button(parent, text="Activar cámara", command=self.toggle_camera)
-        self.camera_button.pack(side="left", padx=5)
-        self.load_button = ttk.Button(parent, text="Cargar fotografía", command=self.load_photo)
-        self.load_button.pack(side="left", padx=5)
+        self.camera_button = button(parent, "Usar cámara", self.toggle_camera, icon="camera")
+        self.camera_button.pack(side="left", padx=(0, 8))
+        self.load_button = button(parent, "Cargar fotografía", self.load_photo, icon="image")
+        self.load_button.pack(side="left")
 
     def toggle_camera(self):
         if self.camera_job is not None:
@@ -64,9 +78,9 @@ class ImageSource:
             return
 
         self.set_image(image)
-        self.camera_button.configure(text="Desactivar cámara")
+        self.camera_button.configure(text="Detener cámara")
         self.camera_job = self.parent.after(30, self.update_camera)
-        self.set_status("Cámara activa. Se usará la imagen que se muestra al ejecutar la acción.")
+        self.set_status("Cámara activa. La imagen se fijará al continuar.")
 
     def read_frame(self):
         return ImageService.from_camera(self.camera.get_frame())
@@ -89,17 +103,14 @@ class ImageSource:
             self.camera_job = None
 
         self.camera.stop()
-        self.camera_button.configure(text="Activar cámara")
+        self.camera_button.configure(text="Usar cámara")
 
     def load_photo(self):
-        path = filedialog.askopenfilename(
-            parent=self.parent,
-            title="Seleccionar fotografía",
-            filetypes=[("Fotografías", ("*.jpg", "*.jpeg", "*.png", "*.bmp"))]
-        )
+        path = PhotoDialog(self.parent, self.photo_directory).choose()
         if not path:
             return
 
+        self.photo_directory = path.parent
         try:
             image = ImageService.load(path)
         except (OSError, ValueError, Image.DecompressionBombError):

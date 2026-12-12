@@ -5,6 +5,7 @@ from azure.core.exceptions import AzureError
 from PIL import Image
 
 from config import get_face_similarity_threshold
+from diagnostics import log_failure
 from repositories.user_repository import User, UserRepository
 from services.image_service import ImageService
 from services.recognition_service import RecognitionError, RecognitionService
@@ -33,7 +34,8 @@ class AuthenticationService:
         try:
             threshold = get_face_similarity_threshold()
         except ValueError as error:
-            return replace(result, reason=str(error))
+            log_failure("Autenticar usuario", "configuración", error)
+            return replace(result, reason="La verificación no está disponible en este momento.")
 
         try:
             user = self.repository.get_by_code(code)
@@ -52,7 +54,7 @@ class AuthenticationService:
             if len(faces) > 1:
                 return replace(result, reason="Se detectaron varios rostros. Usa una imagen con un solo rostro.")
             if embedding is None:
-                return replace(result, reason="No se pudo generar el vector biométrico de la imagen.")
+                return replace(result, reason="No se pudo leer el rostro. Prueba con otra imagen.")
 
             # La referencia y el permiso pueden cambiar mientras Azure analiza la imagen.
             current_user = self.repository.get_by_code(code)
@@ -73,12 +75,14 @@ class AuthenticationService:
                 return replace(result, allowed=True, reason="Rostro verificado y permiso de acceso vigente.")
 
             return replace(result, reason="El rostro no coincide con la referencia del usuario.")
-        except AzureError:
-            return replace(result, reason="No se pudo completar la consulta a Azure AI Face.")
+        except AzureError as error:
+            log_failure("Autenticar usuario", "consulta facial", error)
+            return replace(result, reason="No se pudo verificar el rostro. Intenta de nuevo.")
         except RecognitionError as error:
             return replace(result, reason=str(error))
-        except (mssql_python.Error, RuntimeError):
-            return replace(result, reason="No se pudo consultar el registro en Azure SQL.")
+        except (mssql_python.Error, RuntimeError) as error:
+            log_failure("Autenticar usuario", "consulta de usuarios", error)
+            return replace(result, reason="No se pudo consultar el registro de usuarios. Intenta de nuevo.")
 
     def _record_issue(self, user: User) -> str | None:
         if not user.access_allowed:

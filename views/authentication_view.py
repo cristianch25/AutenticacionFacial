@@ -3,68 +3,99 @@ import tkinter as tk
 from tkinter import ttk
 
 from services.authentication_service import AuthenticationResult, AuthenticationService
-from views.background_task import BackgroundTask
-from views.image_source import BACKGROUND, ERROR, PANEL, SUCCESS, TEXT, ImagePreview, ImageSource
-
-
-PANEL_SIZE = (420, 280)
+from views.background_task import BackgroundTask, LoadingIndicator
+from views.image_source import ImagePreview, ImageSource
+from views.theme import (
+    ACCENT, BACKGROUND, BORDER, ERROR, FONT, HEADING, LABEL, MUTED, PANEL, SUCCESS, TEXT, button, icon_image, surface
+)
 
 
 class AuthenticationView(tk.Frame):
     def __init__(self, parent):
         super().__init__(parent, bg=BACKGROUND)
         self.authentication = AuthenticationService()
-        self.task = BackgroundTask(self)
+        self.result_active = False
 
         panels = tk.Frame(self, bg=BACKGROUND)
-        panels.pack(pady=(10, 8))
-        self.processed_preview = self.create_panel(panels, "Imagen procesada")
-        original_preview = self.create_panel(panels, "Imagen original")
+        panels.pack(fill="both", expand=True, pady=(14, 12))
+        for column in (0, 1):
+            panels.columnconfigure(column, weight=1, uniform="preview")
+        panels.rowconfigure(0, weight=1)
+        self.processed_preview = self.create_panel(
+            panels, 0, "Imagen procesada", "Aparecerá después de la verificación", "scan"
+        )
+        original_preview = self.create_panel(panels, 1, "Imagen original", "Sin imagen seleccionada", "image")
 
-        form = tk.Frame(self, bg=BACKGROUND)
-        form.pack()
-        tk.Label(form, text="Código de usuario", bg=BACKGROUND, fg=TEXT).pack(side="left", padx=8)
+        controls = surface(self, padx=15, pady=12)
+        controls.pack(fill="x", pady=(0, 12))
+        form = tk.Frame(controls, bg=PANEL)
+        form.pack(side="left")
+        tk.Label(form, text="Código de usuario", bg=PANEL, fg=TEXT, font=LABEL).pack(side="left", padx=(0, 10))
         self.user_code = tk.StringVar(self)
-        self.code_field = ttk.Entry(form, width=24, textvariable=self.user_code)
+        self.code_field = ttk.Entry(form, width=17, textvariable=self.user_code)
         self.code_field.pack(side="left")
         self.code_field.bind("<Return>", lambda event: self.authenticate())
 
-        buttons = tk.Frame(self, bg=BACKGROUND)
-        buttons.pack(pady=10)
-        self.source = ImageSource(buttons, original_preview, self.source_changed, self.set_status)
-        self.authenticate_button = ttk.Button(
-            buttons, text="Autenticar", command=self.authenticate, state="disabled"
+        self.authenticate_button = button(
+            form, "Autenticar", self.authenticate, icon="scan", style="Primary.TButton", state="disabled"
         )
-        self.authenticate_button.pack(side="left", padx=5)
+        self.authenticate_button.pack(side="left", padx=(8, 0))
+        source_buttons = tk.Frame(controls, bg=PANEL)
+        source_buttons.pack(side="right")
+        self.source = ImageSource(source_buttons, original_preview, self.source_changed, self.set_status)
 
-        result_panel = tk.Frame(self, bg=PANEL, pady=7)
-        result_panel.pack(fill="x", padx=30, pady=(0, 12))
-        self.result_title = tk.Label(result_panel, bg=PANEL, font=("Segoe UI", 13, "bold"))
-        self.result_title.pack()
+        self.result_panel = surface(self, padx=15, pady=11)
+        self.result_panel.pack(fill="x")
+        self.result_icons = {
+            None: icon_image(self, "lock", ACCENT, size=25),
+            True: icon_image(self, "check", SUCCESS, size=25),
+            False: icon_image(self, "close", ERROR, size=25)
+        }
+        self.result_icon = tk.Label(self.result_panel, bg=PANEL, image=self.result_icons[None], padx=9, pady=8)
+        self.result_icon.pack(side="left", anchor="n", padx=(0, 9))
+        self.result_content = tk.Frame(self.result_panel, bg=PANEL)
+        self.result_content.pack(side="left", fill="both", expand=True)
+        self.result_title = tk.Label(self.result_content, bg=PANEL, fg=TEXT, font=HEADING, anchor="w")
+        self.result_title.pack(fill="x")
         self.status = tk.Label(
-            result_panel, bg=PANEL, fg=TEXT, font=("Segoe UI", 11), wraplength=850,
-            text="Ingresa tu código y selecciona una fotografía o una captura."
+            self.result_content, bg=PANEL, fg=MUTED, font=FONT, anchor="w", justify="left", wraplength=750
         )
-        self.status.pack(fill="x", padx=8)
+        self.status.pack(fill="x", pady=(3, 0))
+        self.result_content.bind("<Configure>", self.resize_result)
+        self.task = BackgroundTask(self, LoadingIndicator(self.result_panel, self.result_content))
+        self.set_status("Ingresa tu código y selecciona una fotografía o una captura.")
         self.user_code.trace_add("write", self.code_changed)
 
-    def create_panel(self, parent, title):
-        panel = tk.Frame(parent, bg=PANEL)
-        panel.pack(side="left", padx=12)
-        tk.Label(panel, text=title, bg=PANEL, fg="white", font=("Segoe UI", 11, "bold")).pack(pady=7)
-        preview = ImagePreview(panel, PANEL_SIZE)
-        preview.pack(padx=10, pady=(0, 10))
+    def create_panel(self, parent, column, title, placeholder, icon):
+        panel = surface(parent, padx=13, pady=12)
+        panel.grid(row=0, column=column, sticky="nsew", padx=(0, 6) if column == 0 else (6, 0))
+        tk.Label(panel, text=title, bg=PANEL, fg=TEXT, font=LABEL).pack(anchor="w", pady=(0, 9))
+        preview = ImagePreview(panel, placeholder, height=210, icon=icon)
+        preview.pack(fill="both", expand=True)
         return preview
 
-    def set_status(self, message, color=TEXT):
-        self.result_title.configure(text="")
-        self.status.configure(text=message, fg=color)
+    def resize_result(self, event):
+        self.status.configure(wraplength=max(180, event.width - 6))
+
+    def update_result_panel(self, title, message, allowed=None, notice_color=MUTED):
+        background, accent = {
+            None: (PANEL, ACCENT), True: ("#182720", SUCCESS), False: ("#2c2028", ERROR)
+        }[allowed]
+        self.result_panel.configure(bg=background, highlightbackground=accent if allowed is not None else BORDER)
+        self.result_content.configure(bg=background)
+        self.result_icon.configure(bg=background, image=self.result_icons[allowed])
+        self.result_title.configure(bg=background, fg=accent if allowed is not None else TEXT, text=title)
+        self.status.configure(bg=background, text=message, fg=notice_color)
+
+    def set_status(self, message, color=MUTED):
+        self.result_active = False
+        self.update_result_panel("Resultado de acceso", message, notice_color=color)
 
     def code_changed(self, *_args):
         self.clear_result("El código cambió. Pulsa Autenticar para verificar el acceso.")
 
     def clear_result(self, message):
-        if self.result_title.cget("text"):
+        if self.result_active:
             self.processed_preview.clear()
             self.set_status(message)
 
@@ -96,7 +127,8 @@ class AuthenticationView(tk.Frame):
         self.source.stop_camera()
         self.processed_preview.clear()
         self.task.start(
-            partial(self.authentication.authenticate, code, image), self.show_result, self.show_error
+            partial(self.authentication.authenticate, code, image), self.show_result, self.show_error,
+            operation="Autenticar usuario"
         )
         self.set_status("Verificando identidad y permiso de acceso…")
         self.update_controls()
@@ -106,15 +138,15 @@ class AuthenticationView(tk.Frame):
         if result.processed_image is not None:
             self.processed_preview.show(result.processed_image)
 
-        self.result_title.configure(
-            text="ACCESO PERMITIDO" if result.allowed else "ACCESO NO PERMITIDO",
-            fg=SUCCESS if result.allowed else ERROR
-        )
         identity = f"Código {result.code}"
         if result.full_name:
             identity = f"{result.full_name} · {identity}"
 
-        self.status.configure(text=f"{identity}\n{result.reason}", fg=TEXT)
+        self.result_active = True
+        self.update_result_panel(
+            "ACCESO PERMITIDO" if result.allowed else "ACCESO NO PERMITIDO",
+            f"{identity}\n{result.reason}", result.allowed, TEXT
+        )
 
     def show_error(self, _error):
         self.show_result(AuthenticationResult(

@@ -1,14 +1,18 @@
 from functools import partial
 import tkinter as tk
-from tkinter import messagebox, ttk
+from tkinter import ttk
 
 import mssql_python
 from azure.core.exceptions import AzureError
 
 from repositories.user_repository import UserRepository
 from services.recognition_service import RecognitionError, RecognitionService
-from views.background_task import BackgroundTask
-from views.image_source import BACKGROUND, ERROR, PANEL, SUCCESS, TEXT, ImagePreview, ImageSource
+from views.background_task import BackgroundTask, LoadingIndicator
+from views.dialogs import confirm_delete
+from views.image_source import ImagePreview, ImageSource
+from views.theme import (
+    BACKGROUND, ERROR, FONT, HEADING, LABEL, MUTED, PANEL, SUCCESS, TEXT, button, icon_image, surface
+)
 
 
 class UserAdminView(tk.Frame):
@@ -16,49 +20,68 @@ class UserAdminView(tk.Frame):
         super().__init__(parent, bg=BACKGROUND)
         self.repository = UserRepository()
         self.recognition_service = RecognitionService()
-        self.task = BackgroundTask(self)
         self.users = {}
         self.selected_user = None
         self.loaded = False
+        self.code = tk.StringVar(self)
+        self.full_name = tk.StringVar(self)
 
         content = tk.Frame(self, bg=BACKGROUND)
-        content.pack(fill="both", expand=True, padx=20, pady=(14, 8))
+        content.pack(fill="both", expand=True, pady=(14, 10))
+        content.grid_columnconfigure(0, weight=3, minsize=430)
+        content.grid_columnconfigure(1, weight=2, minsize=345)
+        content.grid_rowconfigure(0, weight=1)
         self.build_user_list(content)
         self.build_form(content)
 
-        self.status = tk.Label(self, bg=PANEL, fg=TEXT, anchor="w", padx=12, pady=8)
-        self.status.pack(fill="x", padx=20, pady=(0, 12))
+        status_panel = surface(self, padx=12, pady=8)
+        status_panel.pack(fill="x")
+        self.status = tk.Label(status_panel, bg=PANEL, fg=MUTED, font=FONT, anchor="w", justify="left")
+        self.status.pack(side="left", fill="x", expand=True)
+        status_panel.bind("<Configure>", self.resize_status)
+        self.task = BackgroundTask(self, LoadingIndicator(status_panel, self.status))
         self.update_controls()
 
     def build_user_list(self, parent):
-        panel = tk.Frame(parent, bg=BACKGROUND)
-        panel.pack(side="left", fill="both", expand=True, padx=(0, 16))
+        panel = surface(parent, padx=13, pady=13)
+        panel.grid(row=0, column=0, sticky="nsew", padx=(0, 7))
 
-        search_bar = tk.Frame(panel, bg=BACKGROUND)
+        toolbar = tk.Frame(panel, bg=PANEL)
+        toolbar.pack(fill="x", pady=(0, 12))
+        tk.Label(toolbar, text="Usuarios registrados", bg=PANEL, fg=TEXT, font=HEADING).pack(side="left")
+        self.new_button = button(toolbar, "Nuevo usuario", self.new_user, icon="add", style="Primary.TButton")
+        self.new_button.pack(side="right")
+
+        search_bar = tk.Frame(panel, bg=PANEL)
         search_bar.pack(fill="x", pady=(0, 10))
-        tk.Label(search_bar, text="Código o nombre", bg=BACKGROUND, fg=TEXT).pack(side="left")
-        self.search_field = ttk.Entry(search_bar)
-        self.search_field.pack(side="left", fill="x", expand=True, padx=8)
+        tk.Label(search_bar, text="Código o nombre", bg=PANEL, fg=MUTED, font=FONT).pack(side="left", padx=(0, 8))
+        self.search_field = ttk.Entry(search_bar, width=12)
+        self.search_field.pack(side="left", fill="x", expand=True, padx=(0, 6))
         self.search_field.bind("<Return>", lambda event: self.refresh_users())
-        self.search_button = ttk.Button(search_bar, text="Buscar", command=self.refresh_users)
+        self.search_button = button(search_bar, "Buscar", self.refresh_users, icon="search")
         self.search_button.pack(side="left")
-        self.all_button = ttk.Button(search_bar, text="Mostrar todos", command=self.show_all)
+        self.all_button = button(search_bar, "Mostrar todos", self.show_all)
         self.all_button.pack(side="left", padx=(6, 0))
 
-        table_panel = tk.Frame(panel, bg=BACKGROUND)
+        table_panel = tk.Frame(panel, bg=PANEL)
         table_panel.pack(fill="both", expand=True)
-        columns = ("code", "name", "access", "registered")
         self.table = ttk.Treeview(
-            table_panel, columns=columns, show="headings", selectmode="browse", style="Users.Treeview"
+            table_panel, columns=("code", "name", "registered"), show="tree headings",
+            selectmode="browse", height=6
         )
         for column, label, width, stretch in (
-            ("code", "Código", 84, False),
-            ("name", "Nombres y apellidos", 190, True),
-            ("access", "Acceso", 86, False),
-            ("registered", "Registro (UTC)", 103, False)
+            ("#0", "Acceso", 110, False),
+            ("code", "Código", 78, False),
+            ("name", "Nombres y apellidos", 128, True),
+            ("registered", "Registro", 82, False)
         ):
-            self.table.heading(column, text=label)
-            self.table.column(column, width=width, minwidth=width, stretch=stretch)
+            self.table.heading(column, text=label, anchor="w")
+            self.table.column(column, width=width, minwidth=width, stretch=stretch, anchor="w")
+
+        self.access_icons = {
+            True: icon_image(self, "dot", SUCCESS, size=14), False: icon_image(self, "dot", ERROR, size=14)
+        }
+        self.table.tag_configure("alternate", background="#171923")
 
         scrollbar = ttk.Scrollbar(table_panel, orient="vertical", command=self.table.yview)
         scrollbar.pack(side="right", fill="y")
@@ -66,45 +89,54 @@ class UserAdminView(tk.Frame):
         self.table.pack(fill="both", expand=True)
         self.table.bind("<<TreeviewSelect>>", self.select_user)
 
-        actions = tk.Frame(panel, bg=BACKGROUND)
+        actions = tk.Frame(panel, bg=PANEL)
         actions.pack(fill="x", pady=(10, 0))
-        self.new_button = ttk.Button(actions, text="Nuevo usuario", command=self.new_user)
-        self.access_button = ttk.Button(actions, text="Conceder acceso", command=self.change_access)
-        self.delete_button = ttk.Button(actions, text="Eliminar usuario", command=self.delete_user)
-        for button in (self.new_button, self.access_button, self.delete_button):
-            button.pack(side="left", padx=(0, 6))
+        self.access_button = button(actions, "Conceder acceso", self.change_access, icon="lock")
+        self.access_button.pack(side="left")
+        self.delete_button = button(actions, "Eliminar usuario", self.delete_user, icon="trash", style="Danger.TButton")
+        self.delete_button.pack(side="right")
 
     def build_form(self, parent):
-        panel = tk.Frame(parent, bg=PANEL, padx=14, pady=12)
-        panel.pack(side="right", fill="y")
-        self.form_title = tk.Label(panel, bg=PANEL, fg="white", font=("Segoe UI", 12, "bold"))
-        self.form_title.pack(anchor="w", pady=(0, 8))
+        panel = surface(parent, padx=13, pady=13)
+        panel.grid(row=0, column=1, sticky="nsew", padx=(7, 0))
+        self.form_title = tk.Label(panel, bg=PANEL, fg=TEXT, font=HEADING)
+        self.form_title.pack(anchor="w", pady=(0, 12))
 
-        tk.Label(panel, text="Código", bg=PANEL, fg=TEXT).pack(anchor="w")
-        self.code_field = ttk.Entry(panel)
-        self.code_field.pack(fill="x", pady=(2, 8))
-        tk.Label(panel, text="Nombres y apellidos", bg=PANEL, fg=TEXT).pack(anchor="w")
-        self.name_field = ttk.Entry(panel)
-        self.name_field.pack(fill="x", pady=(2, 10))
+        fields = tk.Frame(panel, bg=PANEL)
+        fields.pack(fill="x", pady=(0, 13))
+        fields.columnconfigure(1, weight=1)
+        self.code_field = self.add_field(fields, 0, "Código", self.code, 12)
+        self.name_field = self.add_field(fields, 1, "Nombres y apellidos", self.full_name, 19)
 
-        tk.Label(panel, text="Referencia facial", bg=PANEL, fg=TEXT).pack(anchor="w")
-        preview = ImagePreview(panel, (336, 170))
-        preview.pack(pady=(4, 6))
+        tk.Label(panel, text="Referencia facial", bg=PANEL, fg=TEXT, font=LABEL).pack(anchor="w")
+        preview = ImagePreview(panel, "Sin imagen seleccionada", height=125)
+        preview.pack(fill="both", expand=True, pady=(6, 9))
         source_buttons = tk.Frame(panel, bg=PANEL)
-        source_buttons.pack(pady=(0, 10))
-        self.action_button = ttk.Button(panel, command=self.save_user)
-        self.reference_button = ttk.Button(
-            panel, text="Actualizar referencia", command=self.update_reference
-        )
-        self.action_button.pack(fill="x", pady=(0, 6))
-        self.reference_button.pack(fill="x")
+        source_buttons.pack(anchor="w", pady=(0, 12))
         self.source = ImageSource(source_buttons, preview, self.update_controls, self.set_status)
+        actions = tk.Frame(panel, bg=PANEL)
+        actions.pack(fill="x")
+        self.action_button = button(actions, "Registrar usuario", self.save_user, icon="check", style="Primary.TButton")
+        self.reference_button = button(actions, "Actualizar referencia", self.update_reference, icon="scan")
+        self.action_button.pack(side="left", fill="x", expand=True)
+
+    def add_field(self, parent, column, label, variable, width):
+        padding = (0, 10) if column == 0 else 0
+        tk.Label(parent, text=label, bg=PANEL, fg=MUTED, font=LABEL).grid(
+            row=0, column=column, sticky="w", padx=padding, pady=(0, 4)
+        )
+        field = ttk.Entry(parent, width=width, textvariable=variable)
+        field.grid(row=1, column=column, sticky="ew", padx=padding)
+        return field
 
     def activate(self):
         if not self.loaded:
             self.refresh_users()
 
-    def set_status(self, message, color=TEXT):
+    def resize_status(self, event):
+        self.status.configure(wraplength=max(180, event.width - 128))
+
+    def set_status(self, message, color=MUTED):
         self.status.configure(text=message, fg=color)
 
     def update_controls(self):
@@ -128,13 +160,17 @@ class UserAdminView(tk.Frame):
         selected_state = "normal" if available and editing else "disabled"
         self.delete_button.configure(state=selected_state)
         self.reference_button.configure(state=selected_state if has_image else "disabled")
+        if editing and not self.reference_button.winfo_manager():
+            self.reference_button.pack(side="right", padx=(8, 0))
+        elif not editing and self.reference_button.winfo_manager():
+            self.reference_button.pack_forget()
         access_allowed = editing and self.selected_user.access_allowed
         self.access_button.configure(
             state=selected_state, text="Revocar acceso" if access_allowed else "Conceder acceso"
         )
 
     def start_task(self, work, progress, on_result, on_error=None):
-        if self.task.start(work, on_result, on_error or self.show_error):
+        if self.task.start(work, on_result, on_error or self.show_error, operation=progress.rstrip("…")):
             self.update_controls()
             self.set_status(progress)
 
@@ -143,11 +179,11 @@ class UserAdminView(tk.Frame):
         if isinstance(error, RecognitionError):
             message = str(error)
         elif isinstance(error, AzureError):
-            message = "No se pudo procesar la imagen con Azure AI Face."
+            message = "No se pudo verificar el rostro. Intenta de nuevo o usa otra fotografía."
         elif isinstance(error, mssql_python.Error) and error.native_error in (2601, 2627):
             message = "Ya existe un usuario con ese código."
         elif isinstance(error, (mssql_python.Error, RuntimeError)):
-            message = "No se pudo completar la operación en Azure SQL."
+            message = "No se pudieron consultar o guardar los datos. Intenta de nuevo."
         else:
             message = "No se pudo completar la operación."
 
@@ -157,11 +193,11 @@ class UserAdminView(tk.Frame):
         self.search_field.delete(0, "end")
         self.refresh_users()
 
-    def refresh_users(self, message=None, color=TEXT):
+    def refresh_users(self, message=None, color=MUTED):
         search = self.search_field.get()
         self.start_task(
             partial(self.repository.list_users, search),
-            "Consultando usuarios en Azure SQL…",
+            "Cargando usuarios…",
             partial(self.show_users, message=message, color=color),
             partial(self.show_refresh_error, message) if message is not None else None
         )
@@ -170,21 +206,20 @@ class UserAdminView(tk.Frame):
         self.users.clear()
         self.table.delete(*self.table.get_children())
         self.loaded = False
-        self.update_controls()
         self.fill_form(None)
         self.set_status(f"{message} No se pudo actualizar la lista.", ERROR)
 
     def show_users(self, users, *, message, color):
-        self.loaded = True
+        self.loaded = False
         self.users = {str(user.user_id): user for user in users}
         self.table.delete(*self.table.get_children())
-        for key, user in self.users.items():
-            self.table.insert("", "end", iid=key, values=(
-                user.code, user.full_name, "Permitido" if user.access_allowed else "Denegado",
-                user.registered_at.strftime("%d/%m/%Y")
-            ))
+        for index, (key, user) in enumerate(self.users.items()):
+            self.table.insert(
+                "", "end", iid=key, text="Permitido" if user.access_allowed else "Sin permiso",
+                image=self.access_icons[user.access_allowed], tags=("alternate",) if index % 2 else (),
+                values=(user.code, user.full_name, user.registered_at.strftime("%d/%m/%Y"))
+            )
 
-        self.update_controls()
         if self.selected_user is not None:
             key = str(self.selected_user.user_id)
             if key in self.users:
@@ -193,12 +228,13 @@ class UserAdminView(tk.Frame):
             else:
                 self.fill_form(None)
 
-        self.update_controls()
         if message is None:
             message = f"Usuarios encontrados: {len(users)}" if users else "No se encontraron usuarios."
+        self.update_controls()
         self.set_status(message, color)
+        self.loaded = True
 
-    def select_user(self, event):
+    def select_user(self, _event):
         selection = self.table.selection()
         if self.task.busy:
             current = (str(self.selected_user.user_id),) if self.selected_user else ()
@@ -211,16 +247,12 @@ class UserAdminView(tk.Frame):
         user = self.users.get(selection[0])
         if user is not None and user != self.selected_user:
             self.fill_form(user)
-            self.set_status("Usuario seleccionado.")
+            self.set_status("Edita los datos o selecciona una imagen para renovar la referencia.")
 
     def fill_form(self, user):
         self.selected_user = user
-        self.code_field.delete(0, "end")
-        self.name_field.delete(0, "end")
-        if user is not None:
-            self.code_field.insert(0, user.code)
-            self.name_field.insert(0, user.full_name)
-
+        self.code.set(user.code if user is not None else "")
+        self.full_name.set(user.full_name if user is not None else "")
         self.source.clear()
 
     def new_user(self):
@@ -230,8 +262,8 @@ class UserAdminView(tk.Frame):
         self.set_status("Introduce el código y el nombre y selecciona una imagen.")
 
     def save_user(self):
-        code = self.code_field.get().strip()
-        name = self.name_field.get().strip()
+        code = self.code.get().strip()
+        name = self.full_name.get().strip()
         if not code or not name:
             self.set_status("Ingresa el código y los nombres y apellidos.", ERROR)
             return
@@ -296,11 +328,7 @@ class UserAdminView(tk.Frame):
         user = self.selected_user
         if user is None or self.task.busy:
             return
-        confirmed = messagebox.askyesno(
-            "Eliminar usuario", f"¿Eliminar a {user.full_name} ({user.code}) y su referencia facial?",
-            parent=self, default=messagebox.NO
-        )
-        if confirmed:
+        if confirm_delete(self, user):
             self.start_task(
                 partial(self.repository.delete, user.user_id),
                 "Eliminando usuario…",
