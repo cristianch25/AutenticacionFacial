@@ -11,13 +11,15 @@ from views.background_task import BackgroundTask, LoadingIndicator
 from views.dialogs import confirm_delete
 from views.image_source import ImagePreview, ImageSource
 from views.theme import (
-    BACKGROUND, ERROR, FONT, HEADING, LABEL, MUTED, PANEL, SUCCESS, TEXT, button, icon_image, surface
+    BACKGROUND, ERROR, FONT, HEADING, LABEL, MUTED, PANEL, SUCCESS, WARNING, button, colors, frame,
+    icon_image, label, set_button_icon, surface, theme_for
 )
 
 
 class UserAdminView(tk.Frame):
     def __init__(self, parent):
-        super().__init__(parent, bg=BACKGROUND)
+        super().__init__(parent)
+        colors(self, bg=BACKGROUND)
         self.repository = UserRepository()
         self.recognition_service = RecognitionService()
         self.users = {}
@@ -26,7 +28,7 @@ class UserAdminView(tk.Frame):
         self.code = tk.StringVar(self)
         self.full_name = tk.StringVar(self)
 
-        content = tk.Frame(self, bg=BACKGROUND)
+        content = frame(self)
         content.pack(fill="both", expand=True, pady=(14, 10))
         content.grid_columnconfigure(0, weight=3, minsize=430)
         content.grid_columnconfigure(1, weight=2, minsize=345)
@@ -36,7 +38,7 @@ class UserAdminView(tk.Frame):
 
         status_panel = surface(self, padx=12, pady=8)
         status_panel.pack(fill="x")
-        self.status = tk.Label(status_panel, bg=PANEL, fg=MUTED, font=FONT, anchor="w", justify="left")
+        self.status = label(status_panel, bg=PANEL, fg=MUTED, font=FONT, anchor="w", justify="left")
         self.status.pack(side="left", fill="x", expand=True)
         status_panel.bind("<Configure>", self.resize_status)
         self.task = BackgroundTask(self, LoadingIndicator(status_panel, self.status))
@@ -46,15 +48,15 @@ class UserAdminView(tk.Frame):
         panel = surface(parent, padx=13, pady=13)
         panel.grid(row=0, column=0, sticky="nsew", padx=(0, 7))
 
-        toolbar = tk.Frame(panel, bg=PANEL)
+        toolbar = frame(panel, bg=PANEL)
         toolbar.pack(fill="x", pady=(0, 12))
-        tk.Label(toolbar, text="Usuarios registrados", bg=PANEL, fg=TEXT, font=HEADING).pack(side="left")
+        label(toolbar, text="Usuarios registrados", bg=PANEL, font=HEADING).pack(side="left")
         self.new_button = button(toolbar, "Nuevo usuario", self.new_user, icon="add", style="Primary.TButton")
         self.new_button.pack(side="right")
 
-        search_bar = tk.Frame(panel, bg=PANEL)
+        search_bar = frame(panel, bg=PANEL)
         search_bar.pack(fill="x", pady=(0, 10))
-        tk.Label(search_bar, text="Código o nombre", bg=PANEL, fg=MUTED, font=FONT).pack(side="left", padx=(0, 8))
+        label(search_bar, text="Código o nombre", bg=PANEL, fg=MUTED, font=FONT).pack(side="left", padx=(0, 8))
         self.search_field = ttk.Entry(search_bar, width=12)
         self.search_field.pack(side="left", fill="x", expand=True, padx=(0, 6))
         self.search_field.bind("<Return>", lambda event: self.refresh_users())
@@ -63,25 +65,25 @@ class UserAdminView(tk.Frame):
         self.all_button = button(search_bar, "Mostrar todos", self.show_all)
         self.all_button.pack(side="left", padx=(6, 0))
 
-        table_panel = tk.Frame(panel, bg=PANEL)
+        table_panel = frame(panel, bg=PANEL)
         table_panel.pack(fill="both", expand=True)
         self.table = ttk.Treeview(
             table_panel, columns=("code", "name", "registered"), show="tree headings",
             selectmode="browse", height=6
         )
-        for column, label, width, stretch in (
+        for column, heading, width, stretch in (
             ("#0", "Acceso", 110, False),
             ("code", "Código", 78, False),
             ("name", "Nombres y apellidos", 128, True),
             ("registered", "Registro", 82, False)
         ):
-            self.table.heading(column, text=label, anchor="w")
+            self.table.heading(column, text=heading, anchor="w")
             self.table.column(column, width=width, minwidth=width, stretch=stretch, anchor="w")
 
         self.access_icons = {
             True: icon_image(self, "dot", SUCCESS, size=14), False: icon_image(self, "dot", ERROR, size=14)
         }
-        self.table.tag_configure("alternate", background="#171923")
+        self.update_table_colors()
 
         scrollbar = ttk.Scrollbar(table_panel, orient="vertical", command=self.table.yview)
         scrollbar.pack(side="right", fill="y")
@@ -89,9 +91,9 @@ class UserAdminView(tk.Frame):
         self.table.pack(fill="both", expand=True)
         self.table.bind("<<TreeviewSelect>>", self.select_user)
 
-        actions = tk.Frame(panel, bg=PANEL)
+        actions = frame(panel, bg=PANEL)
         actions.pack(fill="x", pady=(10, 0))
-        self.access_button = button(actions, "Conceder acceso", self.change_access, icon="lock")
+        self.access_button = button(actions, "Conceder acceso", self.change_access, style="Success.TButton")
         self.access_button.pack(side="left")
         self.delete_button = button(actions, "Eliminar usuario", self.delete_user, icon="trash", style="Danger.TButton")
         self.delete_button.pack(side="right")
@@ -99,30 +101,30 @@ class UserAdminView(tk.Frame):
     def build_form(self, parent):
         panel = surface(parent, padx=13, pady=13)
         panel.grid(row=0, column=1, sticky="nsew", padx=(7, 0))
-        self.form_title = tk.Label(panel, bg=PANEL, fg=TEXT, font=HEADING)
+        self.form_title = label(panel, bg=PANEL, font=HEADING)
         self.form_title.pack(anchor="w", pady=(0, 12))
 
-        fields = tk.Frame(panel, bg=PANEL)
+        fields = frame(panel, bg=PANEL)
         fields.pack(fill="x", pady=(0, 13))
         fields.columnconfigure(1, weight=1)
         self.code_field = self.add_field(fields, 0, "Código", self.code, 12)
         self.name_field = self.add_field(fields, 1, "Nombres y apellidos", self.full_name, 19)
 
-        tk.Label(panel, text="Referencia facial", bg=PANEL, fg=TEXT, font=LABEL).pack(anchor="w")
+        label(panel, text="Referencia facial", bg=PANEL, font=LABEL).pack(anchor="w")
         preview = ImagePreview(panel, "Sin imagen seleccionada", height=125)
         preview.pack(fill="both", expand=True, pady=(6, 9))
-        source_buttons = tk.Frame(panel, bg=PANEL)
+        source_buttons = frame(panel, bg=PANEL)
         source_buttons.pack(anchor="w", pady=(0, 12))
         self.source = ImageSource(source_buttons, preview, self.update_controls, self.set_status)
-        actions = tk.Frame(panel, bg=PANEL)
+        actions = frame(panel, bg=PANEL)
         actions.pack(fill="x")
         self.action_button = button(actions, "Registrar usuario", self.save_user, icon="check", style="Primary.TButton")
         self.reference_button = button(actions, "Actualizar referencia", self.update_reference, icon="scan")
         self.action_button.pack(side="left", fill="x", expand=True)
 
-    def add_field(self, parent, column, label, variable, width):
+    def add_field(self, parent, column, title, variable, width):
         padding = (0, 10) if column == 0 else 0
-        tk.Label(parent, text=label, bg=PANEL, fg=MUTED, font=LABEL).grid(
+        label(parent, text=title, bg=PANEL, fg=MUTED, font=LABEL).grid(
             row=0, column=column, sticky="w", padx=padding, pady=(0, 4)
         )
         field = ttk.Entry(parent, width=width, textvariable=variable)
@@ -137,7 +139,10 @@ class UserAdminView(tk.Frame):
         self.status.configure(wraplength=max(180, event.width - 128))
 
     def set_status(self, message, color=MUTED):
-        self.status.configure(text=message, fg=color)
+        colors(self.status, fg=color).configure(text=message)
+
+    def update_table_colors(self):
+        self.table.tag_configure("alternate", background=theme_for(self).palette["alternate"])
 
     def update_controls(self):
         available = not self.task.busy
@@ -165,9 +170,11 @@ class UserAdminView(tk.Frame):
         elif not editing and self.reference_button.winfo_manager():
             self.reference_button.pack_forget()
         access_allowed = editing and self.selected_user.access_allowed
+        access_style = "Warning.TButton" if access_allowed else "Success.TButton"
         self.access_button.configure(
-            state=selected_state, text="Revocar acceso" if access_allowed else "Conceder acceso"
+            state=selected_state, text="Revocar acceso" if access_allowed else "Conceder acceso", style=access_style
         )
+        set_button_icon(self.access_button, "lock" if access_allowed else "check", access_style)
 
     def start_task(self, work, progress, on_result, on_error=None):
         if self.task.start(work, on_result, on_error or self.show_error, operation=progress.rstrip("…")):
@@ -265,10 +272,10 @@ class UserAdminView(tk.Frame):
         code = self.code.get().strip()
         name = self.full_name.get().strip()
         if not code or not name:
-            self.set_status("Ingresa el código y los nombres y apellidos.", ERROR)
+            self.set_status("Ingresa el código y los nombres y apellidos.", WARNING)
             return
         if len(code.encode("utf-16-le")) > 100 or len(name.encode("utf-16-le")) > 400:
-            self.set_status("El código admite hasta 50 caracteres y el nombre hasta 200.", ERROR)
+            self.set_status("El código admite hasta 50 caracteres y el nombre hasta 200.", WARNING)
             return
 
         if self.selected_user is None:

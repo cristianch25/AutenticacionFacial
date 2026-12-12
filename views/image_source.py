@@ -1,23 +1,24 @@
 from pathlib import Path
 import tkinter as tk
+from tkinter import filedialog
 
 import cv2
 from PIL import Image, ImageTk
 
 from services.camera_service import CameraService
 from services.image_service import ImageService
-from views.dialogs import PhotoDialog
-from views.theme import BORDER, ERROR, FONT, INSET, MUTED, button, icon_image
+from views.theme import BORDER, ERROR, FONT, INSET, MUTED, button, colors, icon_image, label
 
 
 class ImagePreview(tk.Frame):
     def __init__(self, parent, placeholder, *, height=135, icon="image"):
-        super().__init__(parent, height=height, bg=INSET, highlightthickness=1, highlightbackground=BORDER)
+        super().__init__(parent, height=height, highlightthickness=1)
+        colors(self, bg=INSET, highlightbackground=BORDER)
         self.placeholder = placeholder
         self.empty_icon = icon_image(self, icon, MUTED, size=32)
         self.image = None
         self.pack_propagate(False)
-        self.label = tk.Label(
+        self.label = label(
             self, bg=INSET, fg=MUTED, image=self.empty_icon, text=f"\n{placeholder}",
             compound="top", font=FONT, bd=0
         )
@@ -106,10 +107,15 @@ class ImageSource:
         self.camera_button.configure(text="Usar cámara")
 
     def load_photo(self):
-        path = PhotoDialog(self.parent, self.photo_directory).choose()
-        if not path:
+        initial_directory = self.photo_directory if self.photo_directory.is_dir() else Path.home()
+        selection = filedialog.askopenfilename(
+            parent=self.parent.winfo_toplevel(), title="Cargar fotografía", initialdir=str(initial_directory),
+            filetypes=[("Fotografías", ("*.jpg", "*.jpeg", "*.png", "*.bmp"))]
+        )
+        if not selection:
             return
 
+        path = Path(selection)
         self.photo_directory = path.parent
         try:
             image = ImageService.load(path)

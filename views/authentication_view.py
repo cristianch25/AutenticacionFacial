@@ -6,17 +6,19 @@ from services.authentication_service import AuthenticationResult, Authentication
 from views.background_task import BackgroundTask, LoadingIndicator
 from views.image_source import ImagePreview, ImageSource
 from views.theme import (
-    ACCENT, BACKGROUND, BORDER, ERROR, FONT, HEADING, LABEL, MUTED, PANEL, SUCCESS, TEXT, button, icon_image, surface
+    ACCENT, BACKGROUND, BORDER, ERROR, FONT, LABEL, MUTED, PANEL, RESULT_TITLE, SUCCESS, TEXT, WARNING,
+    button, colors, frame, icon_image, label, surface
 )
 
 
 class AuthenticationView(tk.Frame):
     def __init__(self, parent):
-        super().__init__(parent, bg=BACKGROUND)
+        super().__init__(parent)
+        colors(self, bg=BACKGROUND)
         self.authentication = AuthenticationService()
         self.result_active = False
 
-        panels = tk.Frame(self, bg=BACKGROUND)
+        panels = frame(self)
         panels.pack(fill="both", expand=True, pady=(14, 12))
         for column in (0, 1):
             panels.columnconfigure(column, weight=1, uniform="preview")
@@ -28,9 +30,9 @@ class AuthenticationView(tk.Frame):
 
         controls = surface(self, padx=15, pady=12)
         controls.pack(fill="x", pady=(0, 12))
-        form = tk.Frame(controls, bg=PANEL)
+        form = frame(controls, bg=PANEL)
         form.pack(side="left")
-        tk.Label(form, text="Código de usuario", bg=PANEL, fg=TEXT, font=LABEL).pack(side="left", padx=(0, 10))
+        label(form, text="Código de usuario", bg=PANEL, font=LABEL).pack(side="left", padx=(0, 10))
         self.user_code = tk.StringVar(self)
         self.code_field = ttk.Entry(form, width=17, textvariable=self.user_code)
         self.code_field.pack(side="left")
@@ -40,7 +42,7 @@ class AuthenticationView(tk.Frame):
             form, "Autenticar", self.authenticate, icon="scan", style="Primary.TButton", state="disabled"
         )
         self.authenticate_button.pack(side="left", padx=(8, 0))
-        source_buttons = tk.Frame(controls, bg=PANEL)
+        source_buttons = frame(controls, bg=PANEL)
         source_buttons.pack(side="right")
         self.source = ImageSource(source_buttons, original_preview, self.source_changed, self.set_status)
 
@@ -51,13 +53,13 @@ class AuthenticationView(tk.Frame):
             True: icon_image(self, "check", SUCCESS, size=25),
             False: icon_image(self, "close", ERROR, size=25)
         }
-        self.result_icon = tk.Label(self.result_panel, bg=PANEL, image=self.result_icons[None], padx=9, pady=8)
+        self.result_icon = label(self.result_panel, bg=PANEL, image=self.result_icons[None], padx=9, pady=8)
         self.result_icon.pack(side="left", anchor="n", padx=(0, 9))
-        self.result_content = tk.Frame(self.result_panel, bg=PANEL)
+        self.result_content = frame(self.result_panel, bg=PANEL)
         self.result_content.pack(side="left", fill="both", expand=True)
-        self.result_title = tk.Label(self.result_content, bg=PANEL, fg=TEXT, font=HEADING, anchor="w")
+        self.result_title = label(self.result_content, bg=PANEL, font=RESULT_TITLE, anchor="w")
         self.result_title.pack(fill="x")
-        self.status = tk.Label(
+        self.status = label(
             self.result_content, bg=PANEL, fg=MUTED, font=FONT, anchor="w", justify="left", wraplength=750
         )
         self.status.pack(fill="x", pady=(3, 0))
@@ -69,7 +71,7 @@ class AuthenticationView(tk.Frame):
     def create_panel(self, parent, column, title, placeholder, icon):
         panel = surface(parent, padx=13, pady=12)
         panel.grid(row=0, column=column, sticky="nsew", padx=(0, 6) if column == 0 else (6, 0))
-        tk.Label(panel, text=title, bg=PANEL, fg=TEXT, font=LABEL).pack(anchor="w", pady=(0, 9))
+        label(panel, text=title, bg=PANEL, font=LABEL).pack(anchor="w", pady=(0, 9))
         preview = ImagePreview(panel, placeholder, height=210, icon=icon)
         preview.pack(fill="both", expand=True)
         return preview
@@ -79,13 +81,13 @@ class AuthenticationView(tk.Frame):
 
     def update_result_panel(self, title, message, allowed=None, notice_color=MUTED):
         background, accent = {
-            None: (PANEL, ACCENT), True: ("#182720", SUCCESS), False: ("#2c2028", ERROR)
+            None: (PANEL, BORDER), True: ("success_panel", SUCCESS), False: ("error_panel", ERROR)
         }[allowed]
-        self.result_panel.configure(bg=background, highlightbackground=accent if allowed is not None else BORDER)
-        self.result_content.configure(bg=background)
-        self.result_icon.configure(bg=background, image=self.result_icons[allowed])
-        self.result_title.configure(bg=background, fg=accent if allowed is not None else TEXT, text=title)
-        self.status.configure(bg=background, text=message, fg=notice_color)
+        colors(self.result_panel, bg=background, highlightbackground=accent)
+        colors(self.result_content, bg=background)
+        colors(self.result_icon, bg=background).configure(image=self.result_icons[allowed])
+        colors(self.result_title, bg=background, fg=accent if allowed is not None else TEXT).configure(text=title)
+        colors(self.status, bg=background, fg=notice_color).configure(text=message)
 
     def set_status(self, message, color=MUTED):
         self.result_active = False
@@ -117,11 +119,11 @@ class AuthenticationView(tk.Frame):
         code = self.user_code.get().strip()
         image = self.source.image
         if not code:
-            self.set_status("Ingresa el código del usuario.", ERROR)
+            self.set_status("Ingresa el código del usuario.", WARNING)
             self.code_field.focus_set()
             return
         if image is None:
-            self.set_status("Selecciona una fotografía o activa la cámara.", ERROR)
+            self.set_status("Selecciona una fotografía o activa la cámara.", WARNING)
             return
 
         self.source.stop_camera()
