@@ -1,0 +1,6 @@
+azure-ai-vision-face
+mssql-python>=1.19.0
+opencv-python>=4.5.4
+numpy
+pillow
+python-dotenv
