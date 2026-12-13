@@ -17,6 +17,7 @@ class AuthenticationView(tk.Frame):
         colors(self, bg=BACKGROUND)
         self.authentication = AuthenticationService()
         self.result_active = False
+        self._show_pending_result = False
 
         panels = frame(self)
         panels.pack(fill="both", expand=True, pady=(14, 12))
@@ -24,7 +25,7 @@ class AuthenticationView(tk.Frame):
             panels.columnconfigure(column, weight=1, uniform="preview")
         panels.rowconfigure(0, weight=1)
         self.processed_preview = self.create_panel(
-            panels, 0, "Imagen procesada", "Aparecerá después de la verificación", "scan"
+            panels, 0, "Imagen analizada", "Aparecerá después de la verificación", "scan", enlarge=True
         )
         original_preview = self.create_panel(panels, 1, "Imagen original", "Sin imagen seleccionada", "image")
 
@@ -68,11 +69,11 @@ class AuthenticationView(tk.Frame):
         self.set_status("Ingresa tu código y selecciona una fotografía o una captura.")
         self.user_code.trace_add("write", self.code_changed)
 
-    def create_panel(self, parent, column, title, placeholder, icon):
+    def create_panel(self, parent, column, title, placeholder, icon, *, enlarge=False):
         panel = surface(parent, padx=13, pady=12)
         panel.grid(row=0, column=column, sticky="nsew", padx=(0, 6) if column == 0 else (6, 0))
         label(panel, text=title, bg=PANEL, font=LABEL).pack(anchor="w", pady=(0, 9))
-        preview = ImagePreview(panel, placeholder, height=210, icon=icon)
+        preview = ImagePreview(panel, placeholder, height=210, icon=icon, enlarge=enlarge)
         preview.pack(fill="both", expand=True)
         return preview
 
@@ -94,11 +95,12 @@ class AuthenticationView(tk.Frame):
         self.update_result_panel("Resultado de acceso", message, notice_color=color)
 
     def code_changed(self, *_args):
-        self.clear_result("El código cambió. Pulsa Autenticar para verificar el acceso.")
+        self.clear_result("El código cambió. Selecciona una imagen para volver a verificar el acceso.")
 
     def clear_result(self, message):
-        if self.result_active:
-            self.processed_preview.clear()
+        if self.result_active or self._show_pending_result:
+            self._show_pending_result = False
+            self.source.clear()
             self.set_status(message)
 
     def source_changed(self):
@@ -109,7 +111,7 @@ class AuthenticationView(tk.Frame):
         available = not self.task.busy
         self.source.set_enabled(available)
         self.code_field.configure(state="normal" if available else "disabled")
-        can_authenticate = available and self.source.image is not None
+        can_authenticate = available and self.source.can_capture
         self.authenticate_button.configure(state="normal" if can_authenticate else "disabled")
 
     def authenticate(self):
@@ -117,19 +119,22 @@ class AuthenticationView(tk.Frame):
             return
 
         code = self.user_code.get().strip()
-        image = self.source.image
         if not code:
             self.set_status("Ingresa el código del usuario.", WARNING)
             self.code_field.focus_set()
             return
-        if image is None:
-            self.set_status("Selecciona una fotografía o activa la cámara.", WARNING)
+        if not self.source.can_capture:
+            self.set_status("Selecciona una nueva fotografía o captura.", WARNING)
             return
 
-        self.source.stop_camera()
+        image = self.source.take_image()
+        if image is None:
+            return
+
         self.processed_preview.clear()
+        self._show_pending_result = True
         self.task.start(
-            partial(self.authentication.authenticate, code, image), self.show_result, self.show_error,
+            partial(self.authentication.authenticate, code, image), self.show_result, partial(self.show_error, code),
             operation="Autenticar usuario"
         )
         self.set_status("Verificando identidad y permiso de acceso…")
@@ -137,6 +142,9 @@ class AuthenticationView(tk.Frame):
 
     def show_result(self, result: AuthenticationResult):
         self.update_controls()
+        if not self._show_pending_result:
+            return
+
         if result.processed_image is not None:
             self.processed_preview.show(result.processed_image)
 
@@ -149,11 +157,18 @@ class AuthenticationView(tk.Frame):
             "ACCESO PERMITIDO" if result.allowed else "ACCESO NO PERMITIDO",
             f"{identity}\n{result.reason}", result.allowed, TEXT
         )
+        self._show_pending_result = False
 
-    def show_error(self, _error):
+    def show_error(self, code, _error):
         self.show_result(AuthenticationResult(
-            code=self.user_code.get().strip(), reason="No se pudo completar la autenticación."
+            code=code, reason="No se pudo completar la autenticación."
         ))
+
+    def deactivate(self):
+        if self.task.busy or self.source.camera_active:
+            self._show_pending_result = False
+            self.source.clear()
+            self.set_status("Selecciona una imagen para volver a verificar el acceso.")
 
     def close(self):
         self.source.stop_camera()

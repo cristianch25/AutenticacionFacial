@@ -20,6 +20,24 @@ SQL_HINTS = {
 }
 
 
+def configure_terminal_diagnostics() -> None:
+    if not logger.handlers:
+        logger.addHandler(logging.StreamHandler())
+    logger.setLevel(logging.INFO)
+    logger.propagate = False
+
+
+def log_comparison(similarity: float, threshold: float, allowed: bool) -> None:
+    logger.info(
+        "[Verificación facial] similitud=%.6f | umbral=%.6f | resultado=%s",
+        similarity, threshold, "ACCESO PERMITIDO" if allowed else "ACCESO NO PERMITIDO"
+    )
+
+
+def log_reference_status(operation: str, version: str, status: str) -> None:
+    logger.info("[%s] versión de referencia esperada=%s | estado=%s", operation, version, status)
+
+
 def log_failure(operation: str, phase: str, error: Exception) -> None:
     details = [type(error).__name__]
     if isinstance(error, mssql_python.Error):

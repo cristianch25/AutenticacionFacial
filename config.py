@@ -22,16 +22,19 @@ def get_database_settings() -> dict[str, str]:
     }
 
 
+MIN_FACE_SIMILARITY = 0.55
+
+
 def get_face_similarity_threshold() -> float:
     try:
-        threshold = float(os.getenv("FACE_SIMILARITY_THRESHOLD", "0.363"))
+        threshold = float(os.getenv("FACE_SIMILARITY_THRESHOLD", str(MIN_FACE_SIMILARITY)))
     except ValueError:
         threshold = 0.0
 
     if not 0.0 < threshold <= 1.0:
         raise ValueError("FACE_SIMILARITY_THRESHOLD debe ser mayor que 0 y menor o igual a 1.")
 
-    return threshold
+    return max(threshold, MIN_FACE_SIMILARITY)
 
 
 AZURE_FACE_ENDPOINT = get_env("AZURE_FACE_ENDPOINT")

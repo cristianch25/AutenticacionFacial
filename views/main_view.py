@@ -59,11 +59,11 @@ class MainView:
 
     def change_tab(self, _event):
         if self.notebook.select() == str(self.admin):
-            self.authentication.source.stop_camera()
+            self.authentication.deactivate()
             self.admin.activate()
         else:
             self.admin.source.stop_camera()
-            self.authentication.clear_result("Pulsa Autenticar para volver a verificar el acceso.")
+            self.authentication.clear_result("Selecciona una imagen para volver a verificar el acceso.")
 
     def close(self):
         self.authentication.close()

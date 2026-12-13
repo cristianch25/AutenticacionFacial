@@ -12,7 +12,7 @@ class ImageService:
             return ImageOps.exif_transpose(image).convert("RGB")
 
     @staticmethod
-    def from_camera(frame):
+    def from_bgr(frame):
         return Image.fromarray(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
 
     @staticmethod

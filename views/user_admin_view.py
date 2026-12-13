@@ -5,8 +5,8 @@ from tkinter import ttk
 import mssql_python
 from azure.core.exceptions import AzureError
 
-from repositories.user_repository import UserRepository
-from services.recognition_service import RecognitionError, RecognitionService
+from repositories.user_repository import ReferencePersistenceError, UserRepository
+from services.recognition_service import FACE_REFERENCE_VERSION, RecognitionError, RecognitionService
 from views.background_task import BackgroundTask, LoadingIndicator
 from views.dialogs import confirm_delete
 from views.image_source import ImagePreview, ImageSource
@@ -147,7 +147,7 @@ class UserAdminView(tk.Frame):
     def update_controls(self):
         available = not self.task.busy
         editing = self.selected_user is not None
-        has_image = self.source.image is not None
+        has_image = self.source.can_capture
         state = "normal" if available else "disabled"
         for control in (
             self.search_field, self.search_button, self.all_button, self.new_button,
@@ -159,7 +159,7 @@ class UserAdminView(tk.Frame):
         self.source.set_enabled(available)
         self.form_title.configure(text="Editar usuario" if editing else "Nuevo usuario")
         self.action_button.configure(
-            text="Guardar cambios" if editing else "Registrar usuario",
+            text="Guardar datos" if editing else "Registrar usuario",
             state="normal" if available and (editing or has_image) else "disabled"
         )
         selected_state = "normal" if available and editing else "disabled"
@@ -183,7 +183,7 @@ class UserAdminView(tk.Frame):
 
     def show_error(self, error):
         self.update_controls()
-        if isinstance(error, RecognitionError):
+        if isinstance(error, (RecognitionError, ReferencePersistenceError)):
             message = str(error)
         elif isinstance(error, AzureError):
             message = "No se pudo verificar el rostro. Intenta de nuevo o usa otra fotografía."
@@ -254,7 +254,10 @@ class UserAdminView(tk.Frame):
         user = self.users.get(selection[0])
         if user is not None and user != self.selected_user:
             self.fill_form(user)
-            self.set_status("Edita los datos o selecciona una imagen para renovar la referencia.")
+            if user.model_version != FACE_REFERENCE_VERSION:
+                self.set_status("La referencia facial requiere actualización. Selecciona una imagen nueva.", WARNING)
+            else:
+                self.set_status("Edita los datos o selecciona una imagen para renovar la referencia.")
 
     def fill_form(self, user):
         self.selected_user = user
@@ -284,10 +287,13 @@ class UserAdminView(tk.Frame):
                 "Usuario registrado con acceso denegado.", reset=True
             )
         else:
+            message = "Datos del usuario actualizados."
+            if self.source.can_capture:
+                message += " Para guardar la imagen, usa Actualizar referencia."
             self.start_task(
                 partial(self.repository.update, self.selected_user.user_id, code, name),
                 "Guardando datos del usuario…",
-                partial(self.finish_change, message="Datos del usuario actualizados.")
+                partial(self.finish_change, message=message)
             )
 
     def update_reference(self):
@@ -298,11 +304,13 @@ class UserAdminView(tk.Frame):
             )
 
     def save_reference(self, save, message, *, reset=False):
-        image = self.source.image
-        if image is None or self.task.busy:
+        if self.task.busy:
             return
 
-        self.source.stop_camera()
+        image = self.source.take_image()
+        if image is None:
+            return
+
         self.start_task(
             partial(self.create_reference, image, save),
             "Procesando el rostro y guardando la referencia…",
@@ -310,13 +318,16 @@ class UserAdminView(tk.Frame):
         )
 
     def create_reference(self, image, save):
-        faces, embedding = self.recognition_service.analyze(image)
-        if not faces:
+        analysis = self.recognition_service.analyze(image, enrollment=True)
+        if not analysis.faces:
             raise RecognitionError("No se detectó ningún rostro. Selecciona otra imagen.")
-        if len(faces) > 1:
-            raise RecognitionError(f"Se detectaron {len(faces)} rostros. Usa una imagen con un solo rostro.")
+        if len(analysis.faces) > 1:
+            raise RecognitionError(f"Se detectaron {len(analysis.faces)} rostros. Usa una imagen con un solo rostro.")
 
-        return save(embedding, self.recognition_service.model_version)
+        if analysis.embedding is None or analysis.model_version is None:
+            raise RecognitionError("No se pudo generar una referencia facial para esa imagen.")
+
+        return save(analysis.embedding, analysis.model_version)
 
     def change_access(self):
         user = self.selected_user

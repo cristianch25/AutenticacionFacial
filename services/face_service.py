@@ -1,6 +1,7 @@
 from azure.ai.vision.face import FaceClient
 from azure.core.credentials import AzureKeyCredential
 from azure.ai.vision.face.models import (
+    FaceAttributeTypeRecognition04,
     FaceDetectionModel,
     FaceRecognitionModel
 )
@@ -23,6 +24,7 @@ class FaceService:
             recognition_model=FaceRecognitionModel.RECOGNITION04,
             return_face_id=False,
             return_face_landmarks=True,
+            return_face_attributes=[FaceAttributeTypeRecognition04.QUALITY_FOR_RECOGNITION],
             connection_timeout=5,
             read_timeout=15,
             retry_total=0

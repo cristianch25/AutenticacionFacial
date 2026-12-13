@@ -27,10 +27,15 @@ class CameraService:
 
         success, frame = self.camera.read()
 
-        if not success:
+        if not success or frame is None or frame.size == 0:
             raise RuntimeError("No se pudo obtener la imagen.")
 
         return frame
+
+    def capture_frame(self):
+        # DirectShow can have one unconsumed frame waiting from before the click.
+        self.get_frame()
+        return self.get_frame()
 
     def stop(self):
         if self.camera is not None:
